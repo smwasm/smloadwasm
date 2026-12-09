@@ -1,7 +1,7 @@
 use std::sync::LazyLock;
 
 use smdton::SmDtonBuilder;
-use wasmtime::*;
+use smwasmer::*;
 
 use smcore::{smh, smu};
 

@@ -1,21 +1,27 @@
-use std::sync::LazyLock;
+use std::sync::OnceLock;
 use std::sync::Mutex;
 
-use wasmtime::*;
+use smwasmer::*;
 
 use crate::wasm_import::{WasmState, WS_IMP};
 use crate::wasm_util::{MAX_STORE, WS_UTL};
 
-pub static WS_STO: LazyLock<[Option<WasmStoreStub>; MAX_STORE]> =
-    LazyLock::new(|| std::array::from_fn(|i| Some(WasmStoreStub::new(i))));
+static WS_STO: [OnceLock<WasmStoreStub>; MAX_STORE] = [const { OnceLock::new() }; MAX_STORE];
 
 pub struct WasmStoreStub {
-    sn: usize,
     lnk: Linker<WasmState>,
     pub st: Mutex<Store<WasmState>>,
 }
 
 impl WasmStoreStub {
+    pub(crate) fn get(slot: usize) -> Option<&'static Self> {
+        WS_STO.get(slot)?.get()
+    }
+
+    pub(crate) fn get_or_init(slot: usize) -> &'static Self {
+        WS_STO[slot].get_or_init(|| Self::new(slot))
+    }
+
     fn new(id: usize) -> Self {
         let wsta = WasmState {};
 
@@ -338,18 +344,16 @@ impl WasmStoreStub {
         let ct = Mutex::new(_store);
 
         WasmStoreStub {
-            sn: id,
             lnk: lnk,
             st: ct,
         }
     }
 
     pub fn get_instance(&self, module: &Module) -> Instance {
-        let _ws = WS_STO[self.sn].as_ref().map(|x| x).unwrap();
-        let mut _store = _ws.st.lock().unwrap();
+        let mut _store = self.st.lock().unwrap();
         let mut stc = _store.as_context_mut();
 
-        let _instance = self.lnk.instantiate(&mut stc, &module).unwrap();
+        let _instance = self.lnk.instantiate(&mut stc, module).unwrap();
         return _instance;
     }
 }

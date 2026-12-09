@@ -3,7 +3,7 @@ use std::sync::LazyLock;
 use std::sync::RwLock;
 
 use smdton::SmDtonBuffer;
-use wasmtime::*;
+use smwasmer::*;
 
 use smcore::smu;
 
@@ -79,7 +79,7 @@ impl WasmUtil {
     pub fn load(&self, wasm_path: &str) -> Option<Module> {
         let _r = if wasm_path.ends_with(".cwasm") {
             // SAFETY: .cwasm files must be trusted artifacts produced by Wasmtime.
-            unsafe { Module::deserialize_file(&self.engine, wasm_path) }
+            unsafe { load_precompiled_wasm(&self.engine, wasm_path) }
         } else {
             Module::from_file(&self.engine, wasm_path)
         };

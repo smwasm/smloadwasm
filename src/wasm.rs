@@ -2,14 +2,14 @@ use std::sync::LazyLock;
 use std::sync::RwLock;
 
 use smdton::{SmDtonBuffer, SmDtonBuilder};
-use wasmtime::*;
+use smwasmer::*;
 
 use std::collections::HashMap;
 
 use smcore::smu;
 
 use crate::wasm_import::WasmState;
-use crate::wasm_store::WS_STO;
+use crate::wasm_store::WasmStoreStub;
 use crate::wasm_util::{MAX_STORE, WS_MOD, WS_UTL};
 
 pub const LOAD_WAY: i32 = 0x100;
@@ -55,7 +55,7 @@ impl Wasm {
 
         let mut ins = WasmInstance::new(wasm_path.to_string(), pagenum);
         ins.init();
-        let valid = ins.instance.is_some();
+        let valid = ins.ready;
         if !valid {
             let mut map = WS_INM.write().unwrap();
             map.insert(wasm_path.to_string(), -1);
@@ -81,20 +81,18 @@ impl Wasm {
     }
 
     fn _wasm_init(&self, sn: usize) {
-        if let Some(sto) = WS_STO.get(sn) {
-            if let Some(_ws) = sto {
-                if let Some(ina) = WS_INA.get(sn) {
-                    if let Some(b) = ina {
-                        let mut c = b.ct.write().unwrap();
-                        if let Some(t) = c.as_mut() {
-                            let mut _store = _ws.st.lock().unwrap();
-                            let stc = _store.as_context_mut();
+        if let Some(_ws) = WasmStoreStub::get(sn) {
+            if let Some(ina) = WS_INA.get(sn) {
+                if let Some(b) = ina {
+                    let mut c = b.ct.write().unwrap();
+                    if let Some(t) = c.as_mut() {
+                        let mut _store = _ws.st.lock().unwrap();
+                        let stc = _store.as_context_mut();
 
-                            let way = t.sminit.as_mut().unwrap().call(stc, LOAD_WAY).unwrap();
-                            {
-                                let mut w = WS_JSN.write().unwrap();
-                                w[sn] = way;
-                            }
+                        let way = t.sminit.as_mut().unwrap().call(stc, LOAD_WAY).unwrap();
+                        {
+                            let mut w = WS_JSN.write().unwrap();
+                            w[sn] = way;
                         }
                     }
                 }
@@ -137,8 +135,7 @@ impl WasmInstanceStub {
             };
 
             if WS_UTL.is_json(ins.sn) {
-                let stc2 = _caller.as_context_mut();
-                let mem = ins.instance.unwrap().get_memory(stc2, "memory").unwrap();
+                let mem = ins.memory.unwrap();
                 let ret = WS_UTL.get_buffer_text(_caller.as_context_mut(), mem, ptr_ret);
 
                 let stc3 = _caller.as_context_mut();
@@ -158,8 +155,7 @@ impl WasmInstanceStub {
                 if WS_UTL.is_json(ins.sn) {
                     smb = SmDtonBuffer::new();
                 } else {
-                    let stc2 = _caller.as_context_mut();
-                    let mem = ins.instance.unwrap().get_memory(stc2, "memory").unwrap();
+                    let mem = ins.memory.unwrap();
                     (_name, smb) = WS_UTL.get_buffer_smb(_caller.as_context_mut(), mem, ptr_ret);
                 }
 
@@ -177,16 +173,14 @@ impl WasmInstanceStub {
     }
 
     pub fn call(&self, ptr: i32) -> SmDtonBuffer {
-        if let Some(a) = WS_STO.get(self.sn) {
-            if let Some(_ws) = a {
-                match _ws.st.lock() {
-                    Ok(mut _store) => {
-                        return self._do_call(_store.as_context_mut(), ptr);
-                    }
-                    Err(poisoned) => {
-                        let mut _store = poisoned.into_inner();
-                        return self._do_call(_store.as_context_mut(), ptr);
-                    }
+        if let Some(_ws) = WasmStoreStub::get(self.sn) {
+            match _ws.st.lock() {
+                Ok(mut _store) => {
+                    return self._do_call(_store.as_context_mut(), ptr);
+                }
+                Err(poisoned) => {
+                    let mut _store = poisoned.into_inner();
+                    return self._do_call(_store.as_context_mut(), ptr);
                 }
             }
         }
@@ -213,9 +207,7 @@ impl WasmInstanceStub {
                     .call(stc1, bvo.len() as i32)
                     .unwrap() as usize;
 
-                let stc2 = _caller.as_context_mut();
-                let m1 = ins.instance.unwrap().get_memory(stc2, "memory");
-                let mem = m1.unwrap();
+                let mem = ins.memory.unwrap();
 
                 let stc3 = _caller.as_context_mut();
                 mem.write(stc3, poff + SZ::LEN, bvo).unwrap();
@@ -237,9 +229,7 @@ impl WasmInstanceStub {
                     .call(stc1, total as i32)
                     .unwrap() as usize;
 
-                let stc2 = _caller.as_context_mut();
-                let m1 = ins.instance.unwrap().get_memory(stc2, "memory");
-                let mem = m1.unwrap();
+                let mem = ins.memory.unwrap();
 
                 let fb = (2 as u8).to_le_bytes();
                 let stc6 = _caller.as_context_mut();
@@ -263,22 +253,20 @@ impl WasmInstanceStub {
     }
 
     pub fn set_input(&self, name: &str, smb: &SmDtonBuffer) -> i32 {
-        if let Some(a) = WS_STO.get(self.sn) {
-            if let Some(_ws) = a {
-                let moff;
-                {
-                    match _ws.st.lock() {
-                        Ok(mut _store) => {
-                            moff = self.output_memory(_store.as_context_mut(), name, smb);
-                        }
-                        Err(poisoned) => {
-                            let mut _store = poisoned.into_inner();
-                            moff = self.output_memory(_store.as_context_mut(), name, smb);
-                        }
+        if let Some(_ws) = WasmStoreStub::get(self.sn) {
+            let moff;
+            {
+                match _ws.st.lock() {
+                    Ok(mut _store) => {
+                        moff = self.output_memory(_store.as_context_mut(), name, smb);
+                    }
+                    Err(poisoned) => {
+                        let mut _store = poisoned.into_inner();
+                        moff = self.output_memory(_store.as_context_mut(), name, smb);
                     }
                 }
-                return moff;
             }
+            return moff;
         }
         return 0;
     }
@@ -289,7 +277,7 @@ pub struct WasmInstance {
     page: i32,
     ready: bool,
     pub sn: usize,
-    pub instance: Option<Instance>,
+    memory: Option<Memory>,
 
     pub sminit: Option<TypedFunc<i32, i32>>,
     smcall: Option<TypedFunc<(i32, i32), i32>>,
@@ -304,7 +292,7 @@ impl WasmInstance {
             page: pagenum,
             ready: false,
             sn: 0,
-            instance: None,
+            memory: None,
             sminit: None,
             smcall: None,
             smalloc: None,
@@ -321,8 +309,8 @@ impl WasmInstance {
 
         self.sn = WS_UTL.get_ssn();
 
-        let _ws = WS_STO[self.sn].as_ref().map(|x| x).unwrap();
-        let _instance = _ws.get_instance(&_module);
+        let _ws = WasmStoreStub::get_or_init(self.sn);
+        let _instance = _ws.get_instance(_module);
 
         let mut _store = _ws.st.lock().unwrap();
 
@@ -378,7 +366,7 @@ impl WasmInstance {
             .get_typed_func::<i32, ()>(stc4, "smdealloc")
             .unwrap();
 
-        self.instance = Some(_instance);
+        self.memory = opmem;
         self.sminit = Some(_sminit);
         self.smcall = Some(_smcall);
         self.smalloc = Some(_smalloc);
