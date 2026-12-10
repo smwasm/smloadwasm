@@ -15,6 +15,12 @@ const SM_PREFIX: &str = "smwasm";
 const SMKER_GET_ALL: &str = "smker.get.all";
 const USAGE: &str = "$usage";
 
+const SMWASMER_VER: &str = "0.0";
+
+pub fn get_compile_version() -> &'static str {
+    SMWASMER_VER
+}
+
 pub fn compile_wasm(_wp: &str, _cwasm: &str) -> bool {
     let wasm = match std::fs::read(_wp) {
         Ok(wasm) => wasm,

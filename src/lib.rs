@@ -7,6 +7,7 @@ mod wasm_util;
 
 pub use smwasm::compile_wasm;
 pub use smwasm::load_wasm;
+pub use smwasm::get_compile_version;
 
 pub fn init() -> bool {
     smwasm::_sm_init();

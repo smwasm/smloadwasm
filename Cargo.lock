@@ -521,7 +521,7 @@ checksum = "78ecae3645a6878892885453c3ae474643ded7369881617da3f02634e214ae48"
 
 [[package]]
 name = "smloadwasm"
-version = "0.1.10"
+version = "0.1.11"
 dependencies = [
  "smcore",
  "smdton",
